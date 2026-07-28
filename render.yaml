@@ -1,0 +1,43 @@
+databases:
+  - name: analytics-db
+    plan: free          # see README: free Postgres expires after 30 days — bump to "basic-256mb" for anything long-lived
+    databaseName: analytics
+    user: analytics
+
+services:
+  - type: web
+    name: analytics-api
+    runtime: node
+    plan: free          # spins down after 15 min idle on free plan; upgrade to "starter" to avoid cold starts
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: analytics-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VISITOR_SALT
+        generateValue: true
+
+  - type: web
+    name: analytics-dashboard
+    runtime: node
+    plan: free
+    rootDir: dashboard
+    # Next.js inlines NEXT_PUBLIC_* vars at build time, so the API's public
+    # URL is written to .env.production before building rather than passed
+    # as a plain envVar. See README if this doesn't resolve correctly on
+    # your account — worst case, set NEXT_PUBLIC_API_URL manually in the
+    # dashboard service's environment settings and trigger a redeploy.
+    buildCommand: echo "NEXT_PUBLIC_API_URL=https://${API_HOST}.onrender.com" > .env.production && npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: API_HOST
+        fromService:
+          name: analytics-api
+          type: web
+          property: host
